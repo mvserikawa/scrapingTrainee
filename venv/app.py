@@ -7,32 +7,51 @@ from selenium.webdriver.chrome.service import Service
 from webdriver_manager.chrome import ChromeDriverManager
 import time
 
+# Initialize Flask app
 app = Flask(__name__)
+
+# Enable CORS so frontend (different port) can access this backend
 CORS(app)
 
 @app.route("/api/scrape", methods=["GET"])
 def scrape():
+    """
+    API endpoint to scrape Amazon search results based on a given keyword.
+    Example: GET /api/scrape?keyword=laptop
+    """
     keyword = request.args.get("keyword")
     if not keyword:
         return jsonify({"error": "Missing keyword parameter"}), 400
 
-    # Selenium headless Chrome setup
+    # Configure Chrome browser to run headless (no visible window)
     chrome_options = Options()
-    chrome_options.add_argument("--headless=new")
-    chrome_options.add_argument("--no-sandbox")
-    chrome_options.add_argument("--disable-dev-shm-usage")
-    chrome_options.add_argument("--window-size=1920,1080")
+    chrome_options.add_argument("--headless=new")           # Run Chrome in headless mode
+    chrome_options.add_argument("--no-sandbox")             # Required for some server environments
+    chrome_options.add_argument("--disable-dev-shm-usage")  # Avoid shared memory issues in Docker
+    chrome_options.add_argument("--window-size=1920,1080")  # Make sure content loads properly
 
-    driver = webdriver.Chrome(service=Service(ChromeDriverManager().install()), options=chrome_options)
+    # Create a new Chrome WebDriver instance using webdriver_manager
+    driver = webdriver.Chrome(
+        service=Service(ChromeDriverManager().install()),
+        options=chrome_options
+    )
 
     try:
+        # Build Amazon search URL with the keyword
         url = f"https://www.amazon.com/s?k={keyword}"
+
+        # Open the page
         driver.get(url)
-        time.sleep(2)  # Let the page load — adjust if needed
+
+        # Wait for a couple of seconds to ensure content loads
+        time.sleep(2)
 
         products = []
+
+        # Select all search result items
         items = driver.find_elements(By.CSS_SELECTOR, "div.s-main-slot div.s-result-item")
 
+        # Loop through each item and extract data
         for item in items:
             try:
                 title_elem = item.find_element(By.CSS_SELECTOR, "h2 a span")
@@ -58,6 +77,7 @@ def scrape():
             except:
                 image = None
 
+            # Only add to the list if there's a title and image
             if title and image:
                 products.append({
                     "title": title,
@@ -66,12 +86,17 @@ def scrape():
                     "image": image
                 })
 
+        # Return the list of products as JSON
         return jsonify(products)
 
     except Exception as e:
+        # If something goes wrong, send back the error message
         return jsonify({"error": str(e)}), 500
+
     finally:
+        # Always close the browser after scraping
         driver.quit()
 
 if __name__ == "__main__":
+    # Start the Flask app on port 5000
     app.run(debug=True, port=5000)
